@@ -22,6 +22,7 @@ import tech.ydb.yoj.repository.db.exception.OptimisticLockException;
 import tech.ydb.yoj.repository.test.sample.model.Complex;
 import tech.ydb.yoj.repository.ydb.client.SessionManager;
 import tech.ydb.yoj.repository.ydb.client.YdbSchemaOperations;
+import tech.ydb.yoj.repository.ydb.client.YdbValidatorClassic;
 import tech.ydb.yoj.repository.ydb.exception.BadSessionException;
 
 import java.util.concurrent.CompletableFuture;
@@ -59,6 +60,7 @@ public class YdbRepositoryTransactionCommitTest {
     public void setUp() {
         when(testYdbRepository.getSessionManager()).thenReturn(sessionManager);
         when(testYdbRepository.getSchemaOperations()).thenReturn(schemaOperations);
+        when(testYdbRepository.getYdbValidator()).thenReturn(YdbValidatorClassic.INSTANCE);
         when(sessionManager.getSession()).thenReturn(session);
     }
 
