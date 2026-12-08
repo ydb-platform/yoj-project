@@ -82,24 +82,24 @@ final class TxImpl implements Tx {
         } catch (Throwable t) {
             doRollback(t, () -> String.format("[%s] runInTx(): Rollback as inconsistent with business exception %s%s",
                     sw, t, formatExecutionLogMultiline("! ")));
-            logFailure(t, () -> String.format("[%s] runInTx(): Rollback due to %s%s", sw, t, formatExecutionLogMultiline("! ")));
+            logOutcome(t, () -> String.format("[%s] runInTx(): Rollback due to %s%s", sw, t, formatExecutionLogMultiline("! ")));
             throw t;
         }
 
         if (dryRun) {
             doRollback(null, () -> String.format("[%s] runInTx(): Rollback due to DRY-RUN mode", sw));
-            log.debug("[{}] runInTx(): Rollback due to DRY-RUN mode {}", sw, formatExecutionLogMultiline("# "));
+            logOutcome(null, () -> "[" + sw + "] runInTx(): Rollback due to DRY-RUN mode " + formatExecutionLogMultiline("# "));
             return res;
         }
 
         try {
             repositoryTransaction.commit();
         } catch (Throwable t) {
-            logFailure(t, () -> String.format("[%s] runInTx(): Commit failed due to %s%s", sw, t, formatExecutionLogMultiline("?! ")));
+            logOutcome(t, () -> String.format("[%s] runInTx(): Commit failed due to %s%s", sw, t, formatExecutionLogMultiline("?! ")));
             throw t;
         }
         if (logStatementOnSuccess) {
-            log.debug("[{}] runInTx(): Commit {}", sw, formatExecutionLogMultiline(""));
+            logOutcome(null, () -> "[" + sw + "] runInTx(): Commit " + formatExecutionLogMultiline(""));
         }
         return res;
     }
@@ -112,20 +112,21 @@ final class TxImpl implements Tx {
             repositoryTransaction.rollback();
         } catch (OptimisticLockException optimisticRollbackException) {
             if (cause == null || !Interrupts.isInterruptException(cause)) {
-                logFailure(optimisticRollbackException, businessExceptionLogMessage);
+                logOutcome(optimisticRollbackException, businessExceptionLogMessage);
                 throw optimisticRollbackException;
             }
         }
     }
 
-    private static void logFailure(Throwable failure, Supplier<String> message) {
-        if (log.isDebugEnabled()) {
-            try {
+    private static void logOutcome(@Nullable Throwable failure, Supplier<String> message) {
+        try {
+            if (log.isDebugEnabled()) {
                 log.debug(message.get(), failure);
-            } catch (Throwable loggingFailure) {
-                if (loggingFailure != failure) {
-                    failure.addSuppressed(loggingFailure);
-                }
+            }
+        } catch (Throwable loggingFailure) {
+            // A logging failure after commit must never cause the transaction to be retried.
+            if (failure != null && loggingFailure != failure) {
+                failure.addSuppressed(loggingFailure);
             }
         }
     }

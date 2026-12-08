@@ -41,7 +41,9 @@ import tech.ydb.yoj.util.lang.Exceptions;
         try {
             client.close();
         } catch (Throwable closeFailure) {
-            failure.addSuppressed(closeFailure);
+            if (closeFailure != failure) {
+                failure.addSuppressed(closeFailure);
+            }
         }
     }
 

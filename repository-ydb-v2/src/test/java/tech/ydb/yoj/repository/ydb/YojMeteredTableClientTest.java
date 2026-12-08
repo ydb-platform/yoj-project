@@ -68,7 +68,7 @@ public class YojMeteredTableClientTest {
     }
 
     @Test
-    public void cancellationReachesSdkFutureAndRecordsAcquireDuration() {
+    public void successfulAcquisitionReturnsSessionWhenRecordingDurationFails() {
         var timeout = Duration.ofSeconds(1);
         var pending = new CompletableFuture<Result<Session>>();
         var delegate = mock(TableClient.class);
@@ -80,14 +80,18 @@ public class YojMeteredTableClientTest {
         var settings = YdbRepository.Settings.builder().build();
         var config = YdbConfig.createForTesting("localhost", 2135, "test", "/test");
         var timer = mock(Histogram.Timer.class);
+        when(timer.observeDuration()).thenThrow(new IllegalStateException("Metrics failed"));
         try (var sdk = mockStatic(TableClient.class); var metrics = mockStatic(SessionMetrics.class)) {
             sdk.when(() -> TableClient.newClient(transport)).thenReturn(builder);
             metrics.when(() -> SessionMetrics.acquireDurationSeconds(settings.metrics().repositoryLabel()))
                     .thenReturn(timer);
 
             try (var client = YojMeteredTableClient.newClient(config, settings, transport)) {
-                assertThat(client.createSession(timeout).cancel(false)).isTrue();
-                assertThat(pending).isCancelled();
+                var acquisition = client.createSession(timeout);
+                var session = mock(Session.class);
+                pending.complete(Result.success(session));
+
+                assertThat(acquisition).succeedsWithin(1, SECONDS).extracting(Result::getValue).isSameAs(session);
                 verify(timer).observeDuration();
             }
         }

@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -60,14 +61,16 @@ public class YdbRepositorySessionCleanupTest {
     @Test
     public void failedMetricsInitializationClosesSdkPool() {
         var table = mock(TableClient.class);
+        var failure = new IllegalStateException("Metrics failed");
+        doThrow(failure).when(table).close();
         var builder = mock(TableClient.Builder.class, RETURNS_SELF);
         when(builder.build()).thenReturn(table);
         try (var sdk = mockStatic(TableClient.class); var metrics = mockStatic(SessionMetrics.class)) {
             sdk.when(() -> TableClient.newClient(transport)).thenReturn(builder);
-            metrics.when(() -> SessionMetrics.init(any(), any())).thenThrow(new IllegalStateException("Metrics failed"));
+            metrics.when(() -> SessionMetrics.init(any(), any())).thenThrow(failure);
 
             assertThatIllegalStateException().isThrownBy(() -> YojMeteredTableClient.newClient(config, settings, transport))
-                    .withMessage("Metrics failed");
+                    .isSameAs(failure);
 
             verify(table).close();
         }
