@@ -233,6 +233,27 @@ public class StdTxManagerTest {
     }
 
     @Test
+    public void transactionRollsBackEvenIfItsExecutionLogCannotBeFormatted() {
+        when(repository.startTransaction(any(TxOptions.class))).thenReturn(repositoryTransaction);
+        when(repositoryTransaction.getTransactionLocal()).thenReturn(transactionLocal);
+        when(transactionLocal.log()).thenReturn(transactionLog);
+        transactionLog.info(new Object() {
+            @Override
+            public String toString() {
+                throw new IllegalStateException("Cannot format log entry");
+            }
+        });
+
+        var txManager = new StdTxManager(repository);
+        var failure = new IllegalArgumentException("Invalid input");
+        assertThatThrownBy(() -> txManager.tx(() -> {
+            throw failure;
+        })).isSameAs(failure);
+
+        verify(repositoryTransaction).rollback();
+    }
+
+    @Test
     public void customRetryPolicy() {
         when(repository.startTransaction(any(TxOptions.class))).thenReturn(repositoryTransaction);
         when(repositoryTransaction.getTransactionLocal()).thenReturn(transactionLocal);

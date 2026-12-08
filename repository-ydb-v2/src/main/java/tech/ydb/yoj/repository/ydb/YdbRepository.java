@@ -52,6 +52,8 @@ public class YdbRepository implements Repository {
 
     private final GrpcTransport transport;
     private final CloseableMemoizer<SessionClient> sessionClient;
+    // The memoizer holds its monitor while creating the client. Shutdown uses the same lock.
+    private boolean shutDown;
 
     private final ConcurrentMap<String, TableDescriptor<?>> entityClassesByTableName;
 
@@ -100,9 +102,12 @@ public class YdbRepository implements Repository {
     ) {
         this.entityClassesByTableName = new ConcurrentHashMap<>();
         this.transport = transport;
-        this.sessionClient = MoreSuppliers.memoizeCloseable(
-                () -> new SessionClient(config, repositorySettings, transport)
-        );
+        this.sessionClient = MoreSuppliers.memoizeCloseable(() -> {
+            if (shutDown) {
+                throw new IllegalStateException("Repository is shut down");
+            }
+            return new SessionClient(config, repositorySettings, transport);
+        });
     }
 
     private static GrpcTransport makeGrpcTransport(
@@ -215,7 +220,10 @@ public class YdbRepository implements Repository {
 
     @Override
     public void shutdown() {
-        Exceptions.closeAll(sessionClient, transport);
+        synchronized (sessionClient) {
+            shutDown = true;
+            Exceptions.closeAll(sessionClient, transport);
+        }
     }
 
     @Override

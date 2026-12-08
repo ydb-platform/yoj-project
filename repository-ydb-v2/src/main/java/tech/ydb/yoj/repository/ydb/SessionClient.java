@@ -24,13 +24,25 @@ import tech.ydb.yoj.util.lang.Exceptions;
 
     /*package*/ SessionClient(YdbConfig config, YdbRepository.Settings repositorySettings, GrpcTransport transport) {
         this.tableClient = YojMeteredTableClient.newClient(config, repositorySettings, transport);
-        this.schemeClient = SchemeClient.newClient(transport).build();
-        this.topicClient = TopicClient.newClient(transport).build();
+        try {
+            this.schemeClient = SchemeClient.newClient(transport).build();
+            this.topicClient = TopicClient.newClient(transport).build();
+            this.sessionManager = new YdbSessionManager(tableClient, config.getSessionCreationTimeout());
+            this.schemaOperations = new YdbSchemaOperations(
+                    config.getTablespace(), sessionManager, schemeClient, topicClient
+            );
+        } catch (RuntimeException | Error failure) {
+            closeOnFailure(failure, this);
+            throw failure;
+        }
+    }
 
-        this.sessionManager = new YdbSessionManager(tableClient, config.getSessionCreationTimeout());
-        this.schemaOperations = new YdbSchemaOperations(
-                config.getTablespace(), sessionManager, schemeClient, topicClient
-        );
+    static void closeOnFailure(Throwable failure, AutoCloseable client) {
+        try {
+            client.close();
+        } catch (Throwable closeFailure) {
+            failure.addSuppressed(closeFailure);
+        }
     }
 
     public boolean isHealthy() {

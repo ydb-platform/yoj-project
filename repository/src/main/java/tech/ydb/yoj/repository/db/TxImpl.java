@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import tech.ydb.yoj.repository.db.exception.OptimisticLockException;
 import tech.ydb.yoj.util.lang.Interrupts;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -79,14 +80,14 @@ final class TxImpl implements Tx {
             res = supplier.get();
             deferredBeforeCommit.forEach(Runnable::run);
         } catch (Throwable t) {
-            doRollback(isBusinessException(t),
-                    String.format("[%s] runInTx(): Rollback as inconsistent with business exception %s%s", sw, t, formatExecutionLogMultiline("! ")));
-            log.debug("[{}] runInTx(): Rollback due to {}{}", sw, t, formatExecutionLogMultiline("! "), t);
+            doRollback(t, () -> String.format("[%s] runInTx(): Rollback as inconsistent with business exception %s%s",
+                    sw, t, formatExecutionLogMultiline("! ")));
+            logFailure(t, () -> String.format("[%s] runInTx(): Rollback due to %s%s", sw, t, formatExecutionLogMultiline("! ")));
             throw t;
         }
 
         if (dryRun) {
-            doRollback(true, String.format("[%s] runInTx(): Rollback due to DRY-RUN mode", sw));
+            doRollback(null, () -> String.format("[%s] runInTx(): Rollback due to DRY-RUN mode", sw));
             log.debug("[{}] runInTx(): Rollback due to DRY-RUN mode {}", sw, formatExecutionLogMultiline("# "));
             return res;
         }
@@ -94,7 +95,7 @@ final class TxImpl implements Tx {
         try {
             repositoryTransaction.commit();
         } catch (Throwable t) {
-            log.debug("[{}] runInTx(): Commit failed due to {}{}", sw, t, formatExecutionLogMultiline("?! "), t);
+            logFailure(t, () -> String.format("[%s] runInTx(): Commit failed due to %s%s", sw, t, formatExecutionLogMultiline("?! ")));
             throw t;
         }
         if (logStatementOnSuccess) {
@@ -103,22 +104,30 @@ final class TxImpl implements Tx {
         return res;
     }
 
-    private void doRollback(boolean isBusinessException, String businessExceptionLogMessage) {
+    private void doRollback(@Nullable Throwable cause, Supplier<String> businessExceptionLogMessage) {
         try {
             // Note that should we catch an InterruptedException from any place other than the transaction methods,
             // the transaction will remain in 'executed normally' state so the rollback call will go
             // validate everything, while we only wanted to interrupt quickly and drop all.
             repositoryTransaction.rollback();
         } catch (OptimisticLockException optimisticRollbackException) {
-            if (isBusinessException) {
-                log.debug(businessExceptionLogMessage);
+            if (cause == null || !Interrupts.isInterruptException(cause)) {
+                logFailure(optimisticRollbackException, businessExceptionLogMessage);
                 throw optimisticRollbackException;
             }
         }
     }
 
-    private boolean isBusinessException(Throwable th) {
-        return !Interrupts.isInterruptException(th);
+    private static void logFailure(Throwable failure, Supplier<String> message) {
+        if (log.isDebugEnabled()) {
+            try {
+                log.debug(message.get(), failure);
+            } catch (Throwable loggingFailure) {
+                if (loggingFailure != failure) {
+                    failure.addSuppressed(loggingFailure);
+                }
+            }
+        }
     }
 
     private String formatExecutionLogMultiline(String prefix) {
