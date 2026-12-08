@@ -53,8 +53,10 @@ final class YojMeteredTableClient implements TableClient {
 
         var timer = SessionMetrics.acquireDurationSeconds(label);
         try {
-            return delegate.createSession(duration)
-                    .whenComplete((_1, _2) -> observeAcquireDuration(timer));
+            var acquisition = delegate.createSession(duration);
+            acquisition.whenComplete((_1, _2) -> observeAcquireDuration(timer));
+            // Return the SDK future so an interrupted caller can cancel the pending acquisition.
+            return acquisition;
         } catch (Exception e) {
             // Could not create CompletableFuture for creating the session, or add a whenComplete() handler to the CF
             try {
