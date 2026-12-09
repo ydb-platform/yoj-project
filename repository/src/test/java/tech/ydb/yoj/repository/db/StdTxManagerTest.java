@@ -118,10 +118,12 @@ public class StdTxManagerTest {
     }
 
     @Test
-    public void dryRunReturnsResultWhenLoggingThrowsRetryableException() {
-        setUpUnformattableTransactionLog();
+    public void testDryDun_True() {
+        when(repository.startTransaction(any(TxOptions.class))).thenReturn(repositoryTransaction);
+        when(repositoryTransaction.getTransactionLocal()).thenReturn(transactionLocal);
+        when(transactionLocal.log()).thenReturn(transactionLog);
 
-        var txManager = new StdTxManager(repository).withDryRun(true).withMaxRetries(1);
+        var txManager = new StdTxManager(repository).withDryRun(true);
         var testObj = new Object();
 
         assertThat(txManager.tx(() -> testObj))
@@ -132,10 +134,12 @@ public class StdTxManagerTest {
     }
 
     @Test
-    public void successfulCommitIsNotRetriedWhenLoggingThrowsRetryableException() {
-        setUpUnformattableTransactionLog();
+    public void testDryDun_False() {
+        when(repository.startTransaction(any(TxOptions.class))).thenReturn(repositoryTransaction);
+        when(repositoryTransaction.getTransactionLocal()).thenReturn(transactionLocal);
+        when(transactionLocal.log()).thenReturn(transactionLog);
 
-        var txManager = new StdTxManager(repository).withMaxRetries(1);
+        var txManager = new StdTxManager(repository).withDryRun(false);
         var testObj = new Object();
 
         assertThat(txManager.tx(() -> testObj))
@@ -229,19 +233,6 @@ public class StdTxManagerTest {
     }
 
     @Test
-    public void transactionRollsBackEvenIfItsExecutionLogCannotBeFormatted() {
-        setUpUnformattableTransactionLog();
-
-        var txManager = new StdTxManager(repository);
-        var failure = new IllegalArgumentException("Invalid input");
-        assertThatThrownBy(() -> txManager.tx(() -> {
-            throw failure;
-        })).isSameAs(failure);
-
-        verify(repositoryTransaction).rollback();
-    }
-
-    @Test
     public void customRetryPolicy() {
         when(repository.startTransaction(any(TxOptions.class))).thenReturn(repositoryTransaction);
         when(repositoryTransaction.getTransactionLocal()).thenReturn(transactionLocal);
@@ -276,18 +267,6 @@ public class StdTxManagerTest {
         verify(repositoryTransaction, times(0)).commit();
         assertThat(i).hasValue(2);
         assertThat(spyRetryPolicy.lastRetryAttempt).isEqualTo(1);
-    }
-
-    private void setUpUnformattableTransactionLog() {
-        when(repository.startTransaction(any(TxOptions.class))).thenReturn(repositoryTransaction);
-        when(repositoryTransaction.getTransactionLocal()).thenReturn(transactionLocal);
-        when(transactionLocal.log()).thenReturn(transactionLog);
-        transactionLog.info(new Object() {
-            @Override
-            public String toString() {
-                throw new OptimisticLockException("Cannot format log entry");
-            }
-        });
     }
 
     private static final class TestAppender extends AbstractAppender {

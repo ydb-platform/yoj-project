@@ -261,14 +261,10 @@ public class YdbRepositoryTransaction<REPO extends YdbRepository>
         } finally {
             closeAction = actionName;
             if (session != null) {
-                try (Session acquired = session) {
-                    session = null;
-                    try {
-                        transactionLocal.log().info("[[%s]] TOTAL (txId=%s,sessionId=%s)", sessionSw, firstNonNullTxId, acquired.getId());
-                    } catch (RuntimeException e) {
-                        log.warn("Failed to log session details after {}", actionName, e);
-                    }
-                }
+                transactionLocal.log().info("[[%s]] TOTAL (txId=%s,sessionId=%s)", sessionSw, firstNonNullTxId, session.getId());
+                // NB: We use getSessionManager() method to allow mocking YdbRepository
+                session.close();
+                session = null;
             }
         }
     }

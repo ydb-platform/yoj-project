@@ -1,7 +1,5 @@
 package tech.ydb.yoj.repository.ydb.client;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import tech.ydb.core.Result;
 import tech.ydb.table.Session;
 import tech.ydb.table.TableClient;
@@ -20,7 +18,6 @@ import static tech.ydb.yoj.util.lang.Interrupts.isThreadInterrupted;
 
 @InternalApi
 public final class YdbSessionManager implements SessionManager {
-    private static final Logger log = LoggerFactory.getLogger(YdbSessionManager.class);
     private static final String REQUEST_GET_SESSION = "getSession";
 
     private final TableClient tableClient;
@@ -59,11 +56,7 @@ public final class YdbSessionManager implements SessionManager {
 
     private static void releaseAbandonedSession(Result<Session> result) {
         if (result.isSuccess()) {
-            try {
-                result.getValue().close();
-            } catch (RuntimeException e) {
-                log.error("Failed to release a YDB session after acquisition was interrupted", e);
-            }
+            result.getValue().close();
         }
     }
 
