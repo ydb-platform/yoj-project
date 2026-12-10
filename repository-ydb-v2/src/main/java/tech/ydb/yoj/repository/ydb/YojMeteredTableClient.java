@@ -15,46 +15,57 @@ import tech.ydb.yoj.repository.ydb.YdbRepository.Settings;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 @InternalApi
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class YojMeteredTableClient implements TableClient {
-    private final AtomicBoolean closed = new AtomicBoolean();
+    private final ReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private volatile boolean closed;
 
     private final TableClient delegate;
     private final SessionPoolStats emptyPoolStats;
     private final String label;
 
     public static TableClient newClient(YdbConfig config, Settings repositorySettings, GrpcTransport transport) {
+        var emptyPoolStats = new EmptyPoolStats(config.getSessionPoolMin(), config.getSessionPoolMax());
+        var label = repositorySettings.metrics().repositoryLabel();
         var delegate = buildTableClient(repositorySettings, transport).keepQueryText(false)
                 .sessionKeepAliveTime(config.getSessionKeepAliveTime())
                 .sessionMaxIdleTime(config.getSessionMaxIdleTime())
                 .sessionPoolSize(config.getSessionPoolMin(), config.getSessionPoolMax())
                 .build();
-        var emptyPoolStats = new EmptyPoolStats(config.getSessionPoolMin(), config.getSessionPoolMax());
-        var label = repositorySettings.metrics().repositoryLabel();
-
-        SessionMetrics.init(label, delegate::sessionPoolStats);
-
-        return new YojMeteredTableClient(delegate, emptyPoolStats, label);
+        try {
+            SessionMetrics.init(label, delegate::sessionPoolStats);
+            return new YojMeteredTableClient(delegate, emptyPoolStats, label);
+        } catch (RuntimeException | Error failure) {
+            SessionClient.closeOnFailure(failure, delegate);
+            throw failure;
+        }
     }
 
     @Override
     public void close() {
-        if (closed.compareAndSet(false, true)) {
-            this.delegate.close();
+        lifecycle.writeLock().lock();
+        try {
+            if (!closed) {
+                closed = true;
+                delegate.close();
+            }
+        } finally {
+            lifecycle.writeLock().unlock();
         }
     }
 
     @Override
     public CompletableFuture<Result<Session>> createSession(Duration duration) {
-        Preconditions.checkState(!closed.get(), "Cannot call createSession() on a closed TableClient");
-
         var timer = SessionMetrics.acquireDurationSeconds(label);
         try {
-            return delegate.createSession(duration)
-                    .whenComplete((_1, _2) -> observeAcquireDuration(timer));
+            var acquisition = startAcquisition(duration);
+            acquisition.whenComplete((_1, _2) -> observeAcquireDuration(timer));
+            // A failure in the metrics callback must not hide a successful acquisition.
+            return acquisition;
         } catch (Exception e) {
             // Could not create CompletableFuture for creating the session, or add a whenComplete() handler to the CF
             try {
@@ -66,21 +77,33 @@ final class YojMeteredTableClient implements TableClient {
         }
     }
 
+    private CompletableFuture<Result<Session>> startAcquisition(Duration duration) {
+        // The SDK enqueues the request and schedules its timeout before returning the future.
+        // Keep the pool open until the caller can observe that future.
+        lifecycle.readLock().lock();
+        try {
+            Preconditions.checkState(!closed, "Cannot call createSession() on a closed TableClient");
+            return delegate.createSession(duration);
+        } finally {
+            lifecycle.readLock().unlock();
+        }
+    }
+
     private void observeAcquireDuration(Histogram.Timer timer) {
-        if (!closed.get()) {
+        if (!closed) {
             timer.observeDuration();
         }
     }
 
     @Override
     public ScheduledExecutorService getScheduler() {
-        Preconditions.checkState(!closed.get(), "Cannot call getScheduler() on a closed TableClient");
+        Preconditions.checkState(!closed, "Cannot call getScheduler() on a closed TableClient");
         return delegate.getScheduler();
     }
 
     @Override
     public SessionPoolStats sessionPoolStats() {
-        return closed.get() ? emptyPoolStats : delegate.sessionPoolStats();
+        return closed ? emptyPoolStats : delegate.sessionPoolStats();
     }
 
     private static TableClient.Builder buildTableClient(Settings repositorySettings, GrpcTransport transport) {
