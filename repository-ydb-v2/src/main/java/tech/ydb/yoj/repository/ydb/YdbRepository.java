@@ -43,6 +43,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.stream.Collectors.toUnmodifiableSet;
 import static tech.ydb.yoj.repository.ydb.client.YdbPaths.canonicalDatabase;
@@ -52,8 +53,7 @@ public class YdbRepository implements Repository {
 
     private final GrpcTransport transport;
     private final CloseableMemoizer<SessionClient> sessionClient;
-    // The memoizer holds its monitor while creating the client. Shutdown uses the same lock.
-    private boolean shutDown;
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     private final ConcurrentMap<String, TableDescriptor<?>> entityClassesByTableName;
 
@@ -103,7 +103,7 @@ public class YdbRepository implements Repository {
         this.entityClassesByTableName = new ConcurrentHashMap<>();
         this.transport = transport;
         this.sessionClient = MoreSuppliers.memoizeCloseable(() -> {
-            if (shutDown) {
+            if (closed.get()) {
                 throw new IllegalStateException("Repository is shut down");
             }
             return new SessionClient(config, repositorySettings, transport);
@@ -220,8 +220,7 @@ public class YdbRepository implements Repository {
 
     @Override
     public void shutdown() {
-        synchronized (sessionClient) {
-            shutDown = true;
+        if (closed.compareAndSet(false, true)) {
             Exceptions.closeAll(sessionClient, transport);
         }
     }

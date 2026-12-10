@@ -15,12 +15,13 @@ import tech.ydb.yoj.repository.ydb.YdbRepository.Settings;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 @InternalApi
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class YojMeteredTableClient implements TableClient {
-    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private final ReadWriteLock lifecycle = new ReentrantReadWriteLock();
     private volatile boolean closed;
 
     private final TableClient delegate;

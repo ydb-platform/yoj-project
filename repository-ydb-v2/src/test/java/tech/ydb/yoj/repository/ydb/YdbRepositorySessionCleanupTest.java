@@ -5,11 +5,21 @@ import tech.ydb.core.grpc.GrpcTransport;
 import tech.ydb.scheme.SchemeClient;
 import tech.ydb.table.TableClient;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeoutException;
+
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,6 +70,41 @@ public class YdbRepositorySessionCleanupTest {
         try (var metered = mockStatic(YojMeteredTableClient.class)) {
             assertThatIllegalStateException().isThrownBy(repository::getSessionManager);
             metered.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    public void repeatedShutdownClosesTransportOnce() {
+        var repository = new YdbRepository(config, settings, transport);
+
+        repository.shutdown();
+        repository.shutdown();
+
+        verify(transport).close();
+    }
+
+    @Test
+    public void shutdownClosesClientBeingInitializedBeforeTransport() throws Exception {
+        var repository = new YdbRepository(config, settings, transport);
+        var initializing = new CompletableFuture<Void>();
+        var shutdownStarted = new CountDownLatch(1);
+        var shutdown = initializing.thenRunAsync(() -> {
+            shutdownStarted.countDown();
+            repository.shutdown();
+        });
+
+        try (var clients = mockConstruction(SessionClient.class, (client, context) -> {
+            initializing.complete(null);
+            assertThat(shutdownStarted.await(10, SECONDS)).isTrue();
+            assertThatExceptionOfType(TimeoutException.class).isThrownBy(() -> shutdown.get(100, MILLISECONDS));
+        })) {
+            repository.getSessionManager();
+            shutdown.get(10, SECONDS);
+
+            var client = clients.constructed().get(0);
+            var order = inOrder(client, transport);
+            order.verify(client).close();
+            order.verify(transport).close();
         }
     }
 }
