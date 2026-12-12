@@ -39,7 +39,7 @@ final class YojMeteredTableClient implements TableClient {
         try {
             SessionMetrics.init(label, delegate::sessionPoolStats);
             return new YojMeteredTableClient(delegate, emptyPoolStats, label);
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             SessionClient.closeOnFailure(failure, delegate);
             throw failure;
         }

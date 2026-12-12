@@ -31,7 +31,7 @@ import tech.ydb.yoj.util.lang.Exceptions;
             this.schemaOperations = new YdbSchemaOperations(
                     config.getTablespace(), sessionManager, schemeClient, topicClient
             );
-        } catch (RuntimeException | Error failure) {
+        } catch (Throwable failure) {
             closeOnFailure(failure, this);
             throw failure;
         }
