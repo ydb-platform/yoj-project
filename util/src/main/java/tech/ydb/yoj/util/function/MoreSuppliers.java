@@ -60,9 +60,13 @@ public final class MoreSuppliers {
         @Override
         @SneakyThrows
         public void close() {
-            T t = orElseNull();
-            if (t != null) {
-                t.close();
+            // Wait for any in-flight initialization before reading the cached value.
+            synchronized (this) {
+                T t = orElseNull();
+
+                if (t != null) {
+                    t.close();
+                }
             }
         }
 

@@ -43,6 +43,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.stream.Collectors.toUnmodifiableSet;
 import static tech.ydb.yoj.repository.ydb.client.YdbPaths.canonicalDatabase;
@@ -52,6 +53,7 @@ public class YdbRepository implements Repository {
 
     private final GrpcTransport transport;
     private final CloseableMemoizer<SessionClient> sessionClient;
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     private final ConcurrentMap<String, TableDescriptor<?>> entityClassesByTableName;
 
@@ -100,9 +102,12 @@ public class YdbRepository implements Repository {
     ) {
         this.entityClassesByTableName = new ConcurrentHashMap<>();
         this.transport = transport;
-        this.sessionClient = MoreSuppliers.memoizeCloseable(
-                () -> new SessionClient(config, repositorySettings, transport)
-        );
+        this.sessionClient = MoreSuppliers.memoizeCloseable(() -> {
+            if (closed.get()) {
+                throw new IllegalStateException("Repository is shut down");
+            }
+            return new SessionClient(config, repositorySettings, transport);
+        });
     }
 
     private static GrpcTransport makeGrpcTransport(
@@ -215,7 +220,9 @@ public class YdbRepository implements Repository {
 
     @Override
     public void shutdown() {
-        Exceptions.closeAll(sessionClient, transport);
+        if (closed.compareAndSet(false, true)) {
+            Exceptions.closeAll(sessionClient, transport);
+        }
     }
 
     @Override
