@@ -60,8 +60,7 @@ public final class Exceptions {
     }
 
     /**
-     * Tries to close all the specified {@link AutoCloseable} resources, collecting all exceptions received and re-throwing
-     * them as (first exception with all other exceptions in suppresssed list).
+     * Closes every resource in order, then rethrows the first failure with subsequent failures suppressed.
      *
      * @param closeables resources to close
      * @see #closeAll(List)
@@ -71,31 +70,30 @@ public final class Exceptions {
     }
 
     /**
-     * Tries to close all the specified {@link AutoCloseable} resources, collecting all exceptions received and re-throwing
-     * them as (first exception with all other exceptions in suppresssed list).
+     * Closes every resource in order, then rethrows the first failure with subsequent failures suppressed.
      *
      * @param closeables list of resources to close
      * @see #closeAll(AutoCloseable...)
      */
     @SneakyThrows
     public static void closeAll(@NonNull List</*@Nullable*/ AutoCloseable> closeables) {
-        Exception exception = null;
+        Throwable failure = null;
         for (AutoCloseable c : closeables) {
             try {
                 if (c != null) {
                     c.close();
                 }
-            } catch (Exception e) {
-                if (exception == null) {
-                    exception = e;
-                } else {
-                    exception.addSuppressed(e);
+            } catch (Throwable e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
                 }
             }
         }
 
-        if (exception != null) {
-            throw exception;
+        if (failure != null) {
+            throw failure;
         }
     }
 }

@@ -41,3 +41,34 @@ spinning containers or accessing a real YDB installation. **Highly recommended.*
 - `aspect`: AspectJ aspect and `@YojTransactional` annotation for usage with AspectJ and Spring AOP. Allows a Spring `@Transactional`-like experience for your methods that need to initiate or continue a YDB transaction.
 - `ext-meta-generator`: Annotation processor that generates field paths for each of your `Entity` fields, to be used with `TableQueryBuilder` (`Table.query()` DSL) and `YqlPredicate`.
 - `util`: Utility classes used in YOJ implementation.
+- `tracer`: Instrumentation API for transactions and session pools, independent of any metrics backend.
+- `tracer-prometheus`: Optional Prometheus metrics for transactions and YDB session pools.
+
+### Prometheus metrics
+
+**Breaking change for users of Prometheus simpleclient 0.16.0**
+
+YOJ no longer registers metrics automatically. Existing constructors still work, but
+`new StdTxManager(repository)` and the default `YdbRepository` settings use `YojTracer.NONE`.
+Adding the Prometheus module alone leaves tracing disabled.
+
+To keep collecting both transaction and session pool metrics, add `tech.ydb.yoj:yoj-tracer-prometheus`
+and pass the same tracer to the repository and the transaction manager. Use the registry exposed by
+your Prometheus 1.x exporter. The example uses the global registry.
+
+```java
+var tracer = PrometheusYojTracer.forRegistry(PrometheusRegistry.defaultRegistry);
+var settings = YdbRepository.Settings.builder()
+        .metrics(YdbRepository.Settings.Metrics.builder()
+                .tracer(tracer)
+                .repositoryLabel("orders")
+                .build())
+        .build();
+var repository = new YdbRepository(config, settings, transport);
+var txManager = new StdTxManager(repository, tracer);
+```
+
+The Prometheus implementation shares metrics among tracers requested for the same registry.
+Use a distinct repository label for each active pool. Closing a repository removes its session pool metrics
+and releases its stats supplier. Applications can implement `tech.ydb.yoj.tracer.YojTracer` to use another
+metrics or tracing system.

@@ -4,6 +4,7 @@ import com.google.common.base.Strings;
 import io.grpc.ClientInterceptor;
 import io.grpc.ManagedChannelBuilder;
 import lombok.Builder;
+import lombok.Getter;
 import lombok.NonNull;
 import lombok.Value;
 import lombok.With;
@@ -29,6 +30,7 @@ import tech.ydb.yoj.repository.ydb.client.YdbTableHint;
 import tech.ydb.yoj.repository.ydb.compatibility.YdbDataCompatibilityChecker;
 import tech.ydb.yoj.repository.ydb.compatibility.YdbSchemaCompatibilityChecker;
 import tech.ydb.yoj.repository.ydb.statement.Statement;
+import tech.ydb.yoj.tracer.YojTracer;
 import tech.ydb.yoj.util.function.MoreSuppliers;
 import tech.ydb.yoj.util.function.MoreSuppliers.CloseableMemoizer;
 import tech.ydb.yoj.util.lang.Exceptions;
@@ -51,6 +53,8 @@ import static tech.ydb.yoj.repository.ydb.client.YdbPaths.canonicalDatabase;
 public class YdbRepository implements Repository {
     private static final Logger log = LoggerFactory.getLogger(YdbRepository.class);
 
+    @Getter
+    private final Settings settings;
     private final GrpcTransport transport;
     private final CloseableMemoizer<SessionClient> sessionClient;
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -83,16 +87,7 @@ public class YdbRepository implements Repository {
     }
 
     public YdbRepository(@NonNull YdbConfig config, @NonNull GrpcTransport transport) {
-        // In YOJ 2.x, use TableService query implementation as a safe default.
-        // In YOJ 3.x, QueryService will become the default.
-        this(
-                config,
-                Settings.builder()
-                        .queryImplementation(new QueryImplementation.TableService())
-                        .metrics(Settings.Metrics.builder().build())
-                        .build(),
-                transport
-        );
+        this(config, Settings.builder().build(), transport);
     }
 
     public YdbRepository(
@@ -100,6 +95,7 @@ public class YdbRepository implements Repository {
             @NonNull Settings repositorySettings,
             @NonNull GrpcTransport transport
     ) {
+        this.settings = repositorySettings;
         this.entityClassesByTableName = new ConcurrentHashMap<>();
         this.transport = transport;
         this.sessionClient = MoreSuppliers.memoizeCloseable(() -> {
@@ -373,15 +369,22 @@ public class YdbRepository implements Repository {
          * Metric settings for YDB repository.
          *
          * @param repositoryLabel Value of {@code repository} label for metrics of this {@code YdbRepository}
+         * @param tracer Session pool instrumentation. Defaults to {@link YojTracer#NONE}.
          */
         @With
         @Builder(builderMethodName = "")
         public record Metrics(
-                @NonNull String repositoryLabel
+                @NonNull String repositoryLabel,
+                @NonNull YojTracer tracer
         ) {
+            public Metrics(String repositoryLabel) {
+                this(repositoryLabel, YojTracer.NONE);
+            }
+
             public static MetricsBuilder builder() {
                 return new MetricsBuilder()
-                        .repositoryLabel("YdbRepository");
+                        .repositoryLabel("YdbRepository")
+                        .tracer(YojTracer.NONE);
             }
         }
     }

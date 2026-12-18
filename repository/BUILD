@@ -7,10 +7,10 @@ java_library(
     deps = [
         "//bom:lombok",
         "//databind",
+        "//tracer",
         "//util",
         "@java_contribs_stable//:com_google_code_findbugs_jsr305",
         "@java_contribs_stable//:com_google_guava_guava",
-        "@java_contribs_stable//:io_prometheus_simpleclient",
         "@java_contribs_stable//:javax_annotation_javax_annotation_api",
     ],
 )
@@ -25,6 +25,7 @@ java_test_suite(
         "repository",
         "//bom:lombok",
         "//databind",
+        "//tracer",
         "@java_contribs_stable//:com_fasterxml_jackson_dataformat_jackson_dataformat_yaml",
         "@java_contribs_stable//:com_google_guava_guava",
         "@java_contribs_stable//:javax_annotation_javax_annotation_api",

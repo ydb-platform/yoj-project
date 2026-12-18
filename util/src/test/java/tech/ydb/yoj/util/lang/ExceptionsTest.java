@@ -5,8 +5,24 @@ import org.junit.Test;
 import java.util.concurrent.ExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class ExceptionsTest {
+    @Test
+    public void closeAllContinuesAfterRepeatedErrorWithoutSelfSuppression() {
+        var first = new AssertionError("First failure");
+        var last = new IllegalStateException("Last failure");
+        AutoCloseable broken = () -> {
+            throw first;
+        };
+        AutoCloseable other = () -> {
+            throw last;
+        };
+
+        assertThatThrownBy(() -> Exceptions.closeAll(broken, broken, other)).isSameAs(first);
+        assertThat(first.getSuppressed()).containsExactly(last);
+    }
+
     @Test
     public void normalCause() {
         RuntimeException e = new RuntimeException(new InterruptedException("yay, interrupts!"));
