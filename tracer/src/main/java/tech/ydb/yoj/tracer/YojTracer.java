@@ -1,5 +1,7 @@
 package tech.ydb.yoj.tracer;
 
+import lombok.Builder;
+
 import java.util.function.Supplier;
 
 /**
@@ -8,24 +10,34 @@ import java.util.function.Supplier;
  * All hooks default to no-ops, so implementations can override only the events they need.
  */
 public interface YojTracer {
+    /** No-op tracer used when no tracer is supplied. */
     YojTracer NONE = new YojTracer() { };
 
     /**
-     * Returns the shared tracer discovered on the classpath, or {@link #NONE} if no provider is available.
-     * YOJ includes a Prometheus provider by default; exclude {@code yoj-tracer-prometheus} to remove it.
+     * Starts timing the entire transaction, including all attempts and delays between retries.
+     *
+     * @param txName transaction name shared by all attempts
+     * @return timer closed when transaction execution ends, whether it succeeds or fails
      */
-    static YojTracer getDefault() {
-        return DefaultYojTracer.INSTANCE;
-    }
-
     default Timer startTotalDurationTimer(String txName) {
         return Timer.NONE;
     }
 
+    /**
+     * Starts timing a single attempt, including the work of starting the transaction.
+     *
+     * @param txName transaction name shared by all attempts
+     * @return timer closed when this attempt ends, before any retry delay
+     */
     default Timer startAttemptDurationTimer(String txName) {
         return Timer.NONE;
     }
 
+    /**
+     * Called after a successful commit. A successful dry run reports a rollback instead.
+     *
+     * @param txName name of the committed transaction
+     */
     default void onCommit(String txName) {
     }
 
@@ -33,42 +45,57 @@ public interface YojTracer {
      * Called when transaction execution throws a non-retryable exception (including a business logic exception),
      * or after a successful dry run.
      *
+     * @param txName transaction name
      * @param exception the exception that ended execution, or {@code null} for a successful dry run
      */
     default void onRollback(String txName, Throwable exception) {
     }
 
-    /** Called in addition to {@link #onRollback(String, Throwable)} after a successful dry run. */
+    /**
+     * Called after {@link #onRollback(String, Throwable)} for a successful dry run.
+     *
+     * @param txName transaction name
+     */
     default void onDryRun(String txName) {
     }
 
-    /** Called for every retryable exception, including the final failed attempt. */
+    /**
+     * Called for every retryable exception, even when no attempts remain.
+     *
+     * @param txName transaction name
+     * @param exception retryable exception that ended the attempt
+     */
     default void onRetry(String txName, Throwable exception) {
     }
 
-    /** Called when a transaction fails after exhausting retries, with the final retryable exception. */
+    /**
+     * Called after {@link #onRetry(String, Throwable)} when the transaction exhausts its retries.
+     *
+     * @param txName transaction name
+     * @param exception retryable exception from the final attempt
+     */
     default void onFailure(String txName, Throwable exception) {
     }
 
     /**
-     * Called after transaction execution to report the total number of attempts, including the initial attempt,
-     * whether execution succeeded or failed.
+     * Reports how many attempts the transaction used, whether it succeeded or failed.
+     *
+     * @param txName transaction name
+     * @param attempts total number of attempts, including the initial attempt
      */
     default void observeAttempts(String txName, int attempts) {
     }
 
     /**
-     * Registers a pool. The returned handle is closed before the underlying client shuts down.
-     * After {@link SessionPool#close()} returns, the supplier must no longer be called.
-     * Repository labels should be unique among simultaneously active pools using the same tracer.
+     * Registers a session pool for tracing. The tracer must stop reading statistics before
+     * {@link SessionPool#close()} returns.
+     *
+     * @param repositoryLabel label identifying the repository, unique among active pools using this tracer
+     * @param statsSupplier supplies a fresh snapshot of the pool's statistics
+     * @return registration closed before the underlying client shuts down
      */
     default SessionPool registerSessionPool(String repositoryLabel, Supplier<SessionPoolStats> statsSupplier) {
         return SessionPool.NONE;
-    }
-
-    /** Service-provider interface for supplying the default tracer. */
-    interface Provider {
-        YojTracer getTracer();
     }
 
     /** A timer that records elapsed time when closed, without checked exceptions. */
@@ -76,25 +103,46 @@ public interface YojTracer {
     interface Timer extends AutoCloseable {
         Timer NONE = () -> { };
 
+        /** Records the elapsed time. */
         @Override
         void close();
     }
 
-    /** Instrumentation owned by one session pool; closing it must be idempotent. */
+    /** Instrumentation owned by one session pool. */
     interface SessionPool extends AutoCloseable {
         SessionPool NONE = new SessionPool() { };
 
-        /** The timer is closed when acquisition completes, which can happen after this pool is closed. */
+        /**
+         * Starts timing a session acquisition. An outstanding timer can finish after the pool closes.
+         *
+         * @return timer closed when acquisition succeeds, fails, or is cancelled
+         */
         default Timer startAcquireTimer() {
             return Timer.NONE;
         }
 
+        /** Unregisters the pool and stops reading its statistics. Repeated calls have no effect. */
         @Override
         default void close() {
         }
     }
 
-    /** A snapshot of session pool statistics, without dependencies on a particular YDB SDK. */
+    /**
+     * A snapshot of session pool statistics, independent of the YDB SDK.
+     *
+     * @param minSize minimum pool size retained during idle session cleanup
+     * @param maxSize configured maximum pool size
+     * @param idleCount sessions available for reuse
+     * @param acquiredCount sessions currently held by callers
+     * @param pendingAcquireCount requests waiting for a session
+     * @param acquiredTotal total successful acquisitions
+     * @param releasedTotal total sessions released by callers
+     * @param requestedTotal total requests by the pool to create a session
+     * @param createdTotal total sessions created
+     * @param failedTotal total failed attempts to create a session
+     * @param deletedTotal total requests by the pool to delete a session
+     */
+    @Builder
     record SessionPoolStats(
             int minSize,
             int maxSize,

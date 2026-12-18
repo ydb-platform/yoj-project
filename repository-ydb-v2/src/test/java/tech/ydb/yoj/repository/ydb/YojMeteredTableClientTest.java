@@ -25,7 +25,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
@@ -54,7 +53,7 @@ public class YojMeteredTableClientTest {
     }
 
     @Test
-    public void suppliesSdkIndependentStatsAndUnregistersBeforeClosingDelegate() {
+    public void suppliesSdkIndependentStats() {
         var stats = mock(SessionPoolStats.class);
         when(stats.getMinSize()).thenReturn(1);
         when(stats.getMaxSize()).thenReturn(2);
@@ -69,18 +68,39 @@ public class YojMeteredTableClientTest {
         when(stats.getDeletedTotal()).thenReturn(11L);
         when(delegate.sessionPoolStats()).thenReturn(stats);
 
-        TableClient client = newClient();
-        ArgumentCaptor<Supplier<YojTracer.SessionPoolStats>> supplier = ArgumentCaptor.captor();
-        verify(tracer).registerSessionPool(eq("orders"), supplier.capture());
-        assertThat(supplier.getValue().get()).isEqualTo(new YojTracer.SessionPoolStats(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11));
-        client.close();
+        try (var client = newClient()) {
+            ArgumentCaptor<Supplier<YojTracer.SessionPoolStats>> supplier = ArgumentCaptor.captor();
+            verify(tracer).registerSessionPool(eq("orders"), supplier.capture());
+            assertThat(supplier.getValue().get()).isEqualTo(YojTracer.SessionPoolStats.builder()
+                    .minSize(1)
+                    .maxSize(2)
+                    .idleCount(3)
+                    .acquiredCount(4)
+                    .pendingAcquireCount(5)
+                    .acquiredTotal(6)
+                    .releasedTotal(7)
+                    .requestedTotal(8)
+                    .createdTotal(9)
+                    .failedTotal(10)
+                    .deletedTotal(11)
+                    .build());
+        }
+    }
+
+    @Test
+    public void unregistersBeforeClosingDelegateAndPreservesBothFailures() {
+        var client = newClient();
+        var metricsFailure = new IllegalStateException("Cannot unregister pool");
+        var delegateFailure = new IllegalStateException("Cannot close client");
+        doThrow(metricsFailure).when(pool).close();
+        doThrow(delegateFailure).when(delegate).close();
+
+        assertThatIllegalStateException().isThrownBy(client::close).isSameAs(metricsFailure);
+        assertThat(metricsFailure.getSuppressed()).containsExactly(delegateFailure);
         client.close();
 
-        var order = inOrder(pool, delegate);
-        order.verify(pool).close();
-        order.verify(delegate).close();
-        verify(pool, times(1)).close();
-        verify(delegate, times(1)).close();
+        verify(pool).close();
+        verify(delegate).close();
     }
 
     @Test
@@ -197,7 +217,7 @@ public class YojMeteredTableClientTest {
         var builder = mock(TableClient.Builder.class, RETURNS_SELF);
         when(builder.build()).thenReturn(delegate);
         var settings = YdbRepository.Settings.builder()
-                .metrics(new YdbRepository.Settings.Metrics("orders", tracer))
+                .metrics(YdbRepository.Settings.Metrics.builder().repositoryLabel("orders").tracer(tracer).build())
                 .build();
         try (var tableClient = mockStatic(TableClient.class)) {
             tableClient.when(() -> TableClient.newClient(transport)).thenReturn(builder);

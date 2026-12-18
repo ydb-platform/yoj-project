@@ -122,12 +122,4 @@ public final class PrometheusYojTracer implements YojTracer {
     public SessionPool registerSessionPool(String repositoryLabel, Supplier<SessionPoolStats> statsSupplier) {
         return sessions.registerPool(repositoryLabel, statsSupplier);
     }
-
-    /** Supplies the shared tracer for {@link PrometheusRegistry#defaultRegistry}. */
-    public static final class DefaultProvider implements YojTracer.Provider {
-        @Override
-        public YojTracer getTracer() {
-            return forRegistry(PrometheusRegistry.defaultRegistry);
-        }
-    }
 }

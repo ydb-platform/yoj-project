@@ -4,7 +4,6 @@ java_library(
     name = "repository",
     srcs = glob(["src/main/**/*.java"]),
     visibility = ["//visibility:public"],
-    runtime_deps = ["//tracer-prometheus"],
     deps = [
         "//bom:lombok",
         "//databind",
@@ -29,7 +28,6 @@ java_test_suite(
         "//tracer",
         "@java_contribs_stable//:com_fasterxml_jackson_dataformat_jackson_dataformat_yaml",
         "@java_contribs_stable//:com_google_guava_guava",
-        "@java_contribs_stable//:io_prometheus_prometheus_metrics_model",
         "@java_contribs_stable//:javax_annotation_javax_annotation_api",
         "@java_contribs_stable//:org_apache_logging_log4j_log4j_api",
         "@java_contribs_stable//:org_apache_logging_log4j_log4j_core",

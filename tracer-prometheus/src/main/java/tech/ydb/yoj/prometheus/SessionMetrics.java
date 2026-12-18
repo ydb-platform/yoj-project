@@ -21,7 +21,8 @@ final class SessionMetrics {
     private static final Logger log = LoggerFactory.getLogger(SessionMetrics.class);
 
     private final Map<String, Pool> pools = new ConcurrentHashMap<>();
-    // Legacy gauges have no "repository" label, so they report the most recently initialized session pool
+    // Legacy gauges have no repository label. Stop reporting when the last registered pool closes.
+    @Nullable
     private volatile String lastInitializedLabel;
 
     private final GaugeWithCallback legacyCollector = GaugeWithCallback.builder()
@@ -89,6 +90,9 @@ final class SessionMetrics {
 
     private synchronized void closePool(Pool pool) {
         if (pools.remove(pool.label, pool)) {
+            if (pool.label.equals(lastInitializedLabel)) {
+                lastInitializedLabel = null;
+            }
             sessionPoolSettings.remove(pool.label, "min_size");
             sessionPoolSettings.remove(pool.label, "max_size");
             acquireDurationSeconds.remove(pool.label);

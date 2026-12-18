@@ -87,16 +87,7 @@ public class YdbRepository implements Repository {
     }
 
     public YdbRepository(@NonNull YdbConfig config, @NonNull GrpcTransport transport) {
-        // In YOJ 2.x, use TableService query implementation as a safe default.
-        // In YOJ 3.x, QueryService will become the default.
-        this(
-                config,
-                Settings.builder()
-                        .queryImplementation(new QueryImplementation.TableService())
-                        .metrics(Settings.Metrics.builder().build())
-                        .build(),
-                transport
-        );
+        this(config, Settings.builder().build(), transport);
     }
 
     public YdbRepository(
@@ -370,20 +361,15 @@ public class YdbRepository implements Repository {
     ) {
         public static SettingsBuilder builder() {
             return new SettingsBuilder()
-                    .queryImplementation(new QueryImplementation.TableService());
-        }
-
-        public static class SettingsBuilder {
-            public Settings build() {
-                return new Settings(queryImplementation, metrics != null ? metrics : Metrics.builder().build());
-            }
+                    .queryImplementation(new QueryImplementation.TableService())
+                    .metrics(Metrics.builder().build());
         }
 
         /**
          * Metric settings for YDB repository.
          *
          * @param repositoryLabel Value of {@code repository} label for metrics of this {@code YdbRepository}
-         * @param tracer Session pool instrumentation; defaults to {@link YojTracer#getDefault()}
+         * @param tracer Session pool instrumentation. Defaults to {@link YojTracer#NONE}.
          */
         @With
         @Builder(builderMethodName = "")
@@ -392,18 +378,13 @@ public class YdbRepository implements Repository {
                 @NonNull YojTracer tracer
         ) {
             public Metrics(String repositoryLabel) {
-                this(repositoryLabel, YojTracer.getDefault());
+                this(repositoryLabel, YojTracer.NONE);
             }
 
             public static MetricsBuilder builder() {
                 return new MetricsBuilder()
-                        .repositoryLabel("YdbRepository");
-            }
-
-            public static class MetricsBuilder {
-                public Metrics build() {
-                    return new Metrics(repositoryLabel, tracer != null ? tracer : YojTracer.getDefault());
-                }
+                        .repositoryLabel("YdbRepository")
+                        .tracer(YojTracer.NONE);
             }
         }
     }

@@ -16,4 +16,12 @@
 
     <name>YOJ - Tracer API</name>
     <description>Backend-independent instrumentation for YOJ transactions and session pools.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>javax.annotation</groupId>
+            <artifactId>javax.annotation-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
 </project>

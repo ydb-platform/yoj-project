@@ -29,11 +29,8 @@ import static tech.ydb.yoj.repository.db.IsolationLevel.ONLINE_CONSISTENT_READ_O
 import static tech.ydb.yoj.repository.db.IsolationLevel.SERIALIZABLE_READ_WRITE;
 
 /**
- * Standard implementation of {@link TxManager transaction manager} interface, which logs transaction statements and
- * results, and reports transaction execution metrics: rollback and commit counts; attempt duration, total duration
- * and retry count histograms.
- * <p>If you need a transaction manager, this is the right choice: just construct an instance of {@link StdTxManager}
- * and use it.
+ * Standard implementation of {@link TxManager} that logs transaction statements and results.
+ * To collect transaction metrics, pass a {@link YojTracer} to {@link #StdTxManager(Repository, YojTracer)}.
  * <p>If you need to decorate transaction execution logic with e.g. additional logging, tracing, rate limiting etc.,
  * extend {@link DelegatingTxManager}, and override one or both of {@link DelegatingTxManager#doRunTx(Supplier)}
  * and {@link DelegatingTxManager#wrapTxBody(Supplier) wrapTxBody()} methods.
@@ -65,8 +62,14 @@ public final class StdTxManager implements TxManager, TxManagerState {
     @With(AccessLevel.PRIVATE)
     private final RetryPolicyProvider customRetryPolicyProvider;
 
+    /**
+     * Creates a transaction manager with tracing disabled via {@link YojTracer#NONE}.
+     *
+     * @param repository repository to run transactions against
+     * @see #StdTxManager(Repository, YojTracer)
+     */
     public StdTxManager(@NonNull Repository repository) {
-        this(repository, YojTracer.getDefault());
+        this(repository, YojTracer.NONE);
     }
 
     /**

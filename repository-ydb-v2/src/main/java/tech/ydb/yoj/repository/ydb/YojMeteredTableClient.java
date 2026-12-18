@@ -11,6 +11,7 @@ import tech.ydb.table.TableClient;
 import tech.ydb.yoj.InternalApi;
 import tech.ydb.yoj.repository.ydb.YdbRepository.Settings;
 import tech.ydb.yoj.tracer.YojTracer;
+import tech.ydb.yoj.util.lang.Exceptions;
 
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -53,11 +54,7 @@ final class YojMeteredTableClient implements TableClient {
         try {
             if (!closed) {
                 closed = true;
-                try {
-                    metrics.close();
-                } finally {
-                    delegate.close();
-                }
+                Exceptions.closeAll(metrics, delegate);
             }
         } finally {
             lifecycle.writeLock().unlock();
@@ -84,8 +81,10 @@ final class YojMeteredTableClient implements TableClient {
             lifecycle.readLock().unlock();
         }
 
+        if (timer != YojTracer.Timer.NONE) {
+            acquisition.whenComplete((_1, _2) -> timer.close());
+        }
         // Return the SDK future so a timer failure cannot hide a successful acquisition.
-        acquisition.whenComplete((_1, _2) -> timer.close());
         return acquisition;
     }
 
@@ -101,11 +100,19 @@ final class YojMeteredTableClient implements TableClient {
     }
 
     private static YojTracer.SessionPoolStats snapshot(SessionPoolStats stats) {
-        return new YojTracer.SessionPoolStats(
-                stats.getMinSize(), stats.getMaxSize(), stats.getIdleCount(), stats.getAcquiredCount(),
-                stats.getPendingAcquireCount(), stats.getAcquiredTotal(), stats.getReleasedTotal(),
-                stats.getRequestedTotal(), stats.getCreatedTotal(), stats.getFailedTotal(), stats.getDeletedTotal()
-        );
+        return YojTracer.SessionPoolStats.builder()
+                .minSize(stats.getMinSize())
+                .maxSize(stats.getMaxSize())
+                .idleCount(stats.getIdleCount())
+                .acquiredCount(stats.getAcquiredCount())
+                .pendingAcquireCount(stats.getPendingAcquireCount())
+                .acquiredTotal(stats.getAcquiredTotal())
+                .releasedTotal(stats.getReleasedTotal())
+                .requestedTotal(stats.getRequestedTotal())
+                .createdTotal(stats.getCreatedTotal())
+                .failedTotal(stats.getFailedTotal())
+                .deletedTotal(stats.getDeletedTotal())
+                .build();
     }
 
     private static TableClient.Builder buildTableClient(Settings repositorySettings, GrpcTransport transport) {

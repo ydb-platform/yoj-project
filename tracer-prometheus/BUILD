@@ -3,7 +3,6 @@ load("@contrib_rules_jvm//java:defs.bzl", "java_library", "java_test_suite")
 java_library(
     name = "tracer-prometheus",
     srcs = glob(["src/main/**/*.java"]),
-    resources = glob(["src/main/resources/**"]),
     visibility = ["//visibility:public"],
     deps = [
         "//bom:lombok",

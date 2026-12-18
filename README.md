@@ -42,21 +42,22 @@ spinning containers or accessing a real YDB installation. **Highly recommended.*
 - `ext-meta-generator`: Annotation processor that generates field paths for each of your `Entity` fields, to be used with `TableQueryBuilder` (`Table.query()` DSL) and `YqlPredicate`.
 - `util`: Utility classes used in YOJ implementation.
 - `tracer`: Instrumentation API for transactions and session pools, independent of any metrics backend.
-- `tracer-prometheus`: Prometheus metrics implementation, included by default at runtime by `repository`.
+- `tracer-prometheus`: Optional Prometheus metrics for transactions and YDB session pools.
 
 ### Prometheus metrics
 
-YOJ reports transaction and session pool metrics to `PrometheusRegistry.defaultRegistry` by default.
-The `yoj-repository` module includes `yoj-tracer-prometheus` as a runtime dependency, and
-`YojTracer.getDefault()` discovers its provider automatically. Existing repository and transaction-manager
-constructors enable metrics without additional configuration.
+**Breaking change for users of Prometheus simpleclient 0.16.0**
 
-To use an application-managed registry, add an explicit `tech.ydb.yoj:yoj-tracer-prometheus` compile dependency
-and pass its tracer to both the repository's metric settings and the transaction manager:
+YOJ no longer registers metrics automatically. Existing constructors still work, but
+`new StdTxManager(repository)` and the default `YdbRepository` settings use `YojTracer.NONE`.
+Adding the Prometheus module alone leaves tracing disabled.
+
+To keep collecting both transaction and session pool metrics, add `tech.ydb.yoj:yoj-tracer-prometheus`
+and pass the same tracer to the repository and the transaction manager. Use the registry exposed by
+your Prometheus 1.x exporter. The example uses the global registry.
 
 ```java
-var registry = new PrometheusRegistry();
-var tracer = PrometheusYojTracer.forRegistry(registry);
+var tracer = PrometheusYojTracer.forRegistry(PrometheusRegistry.defaultRegistry);
 var settings = YdbRepository.Settings.builder()
         .metrics(YdbRepository.Settings.Metrics.builder()
                 .tracer(tracer)
@@ -70,8 +71,4 @@ var txManager = new StdTxManager(repository, tracer);
 The Prometheus implementation shares metrics among tracers requested for the same registry.
 Use a distinct repository label for each active pool. Closing a repository removes its session pool metrics
 and releases its stats supplier. Applications can implement `tech.ydb.yoj.tracer.YojTracer` to use another
-metrics or tracing system, or explicitly pass `YojTracer.NONE` to disable metrics.
-
-To remove the Prometheus dependency entirely, exclude `tech.ydb.yoj:yoj-tracer-prometheus` from your YOJ
-dependency. Default discovery falls back to `YojTracer.NONE` when no provider is present. Explicitly supplied
-tracers always take precedence over default discovery.
+metrics or tracing system.

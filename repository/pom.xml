@@ -26,11 +26,6 @@
         </dependency>
         <dependency>
             <groupId>tech.ydb.yoj</groupId>
-            <artifactId>yoj-tracer-prometheus</artifactId>
-            <scope>runtime</scope>
-        </dependency>
-        <dependency>
-            <groupId>tech.ydb.yoj</groupId>
             <artifactId>yoj-databind</artifactId>
         </dependency>
         <dependency>

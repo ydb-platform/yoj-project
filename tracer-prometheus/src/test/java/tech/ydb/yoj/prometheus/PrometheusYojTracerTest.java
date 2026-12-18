@@ -9,7 +9,6 @@ import io.prometheus.metrics.model.snapshots.Labels;
 import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
 import org.junit.Test;
-import tech.ydb.yoj.tracer.YojTracer;
 import tech.ydb.yoj.tracer.YojTracer.SessionPoolStats;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,13 +18,22 @@ import static org.assertj.core.api.Assertions.assertThatObject;
 import static org.assertj.core.groups.Tuple.tuple;
 
 public class PrometheusYojTracerTest {
+    private static final SessionPoolStats POOL_STATS = SessionPoolStats.builder()
+            .minSize(1)
+            .maxSize(10)
+            .idleCount(3)
+            .acquiredCount(4)
+            .pendingAcquireCount(5)
+            .acquiredTotal(6)
+            .releasedTotal(7)
+            .requestedTotal(8)
+            .createdTotal(9)
+            .failedTotal(10)
+            .deletedTotal(11)
+            .build();
+
     private final PrometheusRegistry registry = new PrometheusRegistry();
     private final PrometheusYojTracer tracer = PrometheusYojTracer.forRegistry(registry);
-
-    @Test
-    public void defaultProviderUsesSharedPrometheusRegistry() {
-        assertThat(YojTracer.getDefault()).isSameAs(PrometheusYojTracer.forRegistry(PrometheusRegistry.defaultRegistry));
-    }
 
     @Test
     public void transactionMetricNamesLabelsAndValuesArePreserved() {
@@ -90,7 +98,7 @@ public class PrometheusYojTracerTest {
         var reads = new AtomicInteger();
         var pool = tracer.registerSessionPool("orders", () -> {
             reads.incrementAndGet();
-            return new SessionPoolStats(1, 10, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+            return POOL_STATS;
         });
         pool.startAcquireTimer().close();
 
@@ -133,33 +141,43 @@ public class PrometheusYojTracerTest {
     }
 
     @Test
-    public void closingReplacedPoolPreservesReplacementAndOtherPools() {
-        var stats = new SessionPoolStats(0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        var oldPool = tracer.registerSessionPool("orders", () -> stats);
-        var replacement = tracer.registerSessionPool("orders", () -> stats);
-        var otherPool = tracer.registerSessionPool("billing", () -> stats);
-        oldPool.close();
-        var settings = metric(registry.scrape(), "ydb_session_manager_pool_settings");
-        assertThat(settings.getDataPoints()).hasSize(4);
+    public void legacyGaugesFollowTheLastRegistrationUntilItCloses() {
+        var archive = tracer.registerSessionPool("archive", () -> POOL_STATS);
+        var billing = tracer.registerSessionPool("billing", () -> POOL_STATS);
+        var orders = tracer.registerSessionPool("orders", () -> POOL_STATS);
+        var replacementStats = SessionPoolStats.builder().maxSize(10).idleCount(8).build();
+        var replacement = tracer.registerSessionPool("orders", () -> replacementStats);
+
+        orders.close();
+        archive.close();
+        var scrape = registry.scrape();
+        assertThat(metric(scrape, "ydb_session_manager_pool_settings").getDataPoints()).hasSize(4);
+        var legacy = (GaugeSnapshot) metric(scrape, "ydb_session_manager_pool_stats");
+        assertThat(legacy.getDataPoints()).filteredOn(point -> point.getLabels().get("type").equals("idle_count"))
+                .singleElement().satisfies(point -> assertThat(point.getValue()).isEqualTo(8));
+
         replacement.close();
-        settings = metric(registry.scrape(), "ydb_session_manager_pool_settings");
-        assertThat(settings.getDataPoints()).hasSize(2).allSatisfy(point ->
+        scrape = registry.scrape();
+        assertThat(metric(scrape, "ydb_session_manager_pool_stats").getDataPoints()).isEmpty();
+        assertThat(metric(scrape, "ydb_session_manager_pool_settings").getDataPoints()).hasSize(2).allSatisfy(point ->
                 assertThat(point.getLabels().get("repository")).isEqualTo("billing"));
-        otherPool.close();
+
+        billing.close();
         assertThat(registry.scrape().stream().flatMap(metric -> metric.getDataPoints().stream())).isEmpty();
     }
 
     @Test
     public void lateAcquisitionsCannotRecreateClosedPoolMetricsOrUpdateReplacement() {
-        var stats = new SessionPoolStats(0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        var oldPool = tracer.registerSessionPool("orders", () -> stats);
+        var oldPool = tracer.registerSessionPool("orders", () -> POOL_STATS);
         var pendingTimer = oldPool.startAcquireTimer();
+        var lateTimer = oldPool.startAcquireTimer();
         oldPool.close();
         oldPool.startAcquireTimer().close();
         pendingTimer.close();
         assertThat(registry.scrape().stream().flatMap(metric -> metric.getDataPoints().stream())).isEmpty();
 
-        var replacement = tracer.registerSessionPool("orders", () -> stats);
+        var replacement = tracer.registerSessionPool("orders", () -> POOL_STATS);
+        lateTimer.close();
         oldPool.startAcquireTimer().close();
         assertThat(metric(registry.scrape(), "ydb_session_manager_pool_acquire_duration_seconds").getDataPoints()).isEmpty();
         replacement.startAcquireTimer().close();
